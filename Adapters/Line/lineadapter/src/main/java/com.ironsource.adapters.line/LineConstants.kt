@@ -13,6 +13,13 @@ object LineConstants {
     // Bidding keys
     const val TOKEN_KEY: String = "token"
 
+    // Banner sizes
+    const val BANNER_SIZE_BANNER: String = "BANNER"
+    const val BANNER_SIZE_RECTANGLE: String = "RECTANGLE"
+    const val BANNER_SIZE_SMART: String = "SMART"
+    const val BANNER_WIDTH: Int = 320
+    const val RECTANGLE_WIDTH: Int = 300
+
     // Logging Messages
     object Logs {
         // Init/adapter logs
@@ -26,6 +33,7 @@ object LineConstants {
         const val AD_NOT_AVAILABLE: String = "Ad is not available"
         const val FAILED_TO_LOAD: String = "Failed to load, errorCode = %s, errorMessage = %s"
         const val FAILED_TO_SHOW: String = "Failed to show, errorCode = %s, errorMessage = %s"
+        const val UNSUPPORTED_BANNER_SIZE: String = "Banner size is not supported"
 
         // Bidding/token logs
         const val TOKEN: String = "token = %s"
