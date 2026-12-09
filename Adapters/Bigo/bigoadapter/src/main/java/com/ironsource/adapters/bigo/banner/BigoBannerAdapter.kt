@@ -128,9 +128,9 @@ class BigoBannerAdapter(networkSettings: NetworkSettings) :
 
     private fun getBannerSize(bannerSize: ISBannerSize, context: Context): AdSize? {
         return when (bannerSize.description) {
-            ISBannerSize.BANNER.description -> AdSize.BANNER
-            ISBannerSize.RECTANGLE.description -> AdSize.MEDIUM_RECTANGLE
-            ISBannerSize.SMART.description -> if (AdapterUtils.isLargeScreen(context)) {
+            BigoConstants.BANNER_SIZE_BANNER -> AdSize.BANNER
+            BigoConstants.BANNER_SIZE_RECTANGLE -> AdSize.MEDIUM_RECTANGLE
+            BigoConstants.BANNER_SIZE_SMART -> if (AdapterUtils.isLargeScreen(context)) {
                 AdSize.LARGE_BANNER
             } else {
                 AdSize.BANNER

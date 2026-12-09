@@ -23,6 +23,11 @@ object BigoConstants {
     const val MEDIATION_INFO_MEDIATION_VERSION: String = "mediationVersion"
     const val MEDIATION_INFO_ADAPTER_VERSION: String = "adapterVersion"
 
+    // Banner sizes
+    const val BANNER_SIZE_BANNER: String = "BANNER"
+    const val BANNER_SIZE_RECTANGLE: String = "RECTANGLE"
+    const val BANNER_SIZE_SMART: String = "SMART"
+
     // Logging messages
     object Logs {
         // Init/adapter logs

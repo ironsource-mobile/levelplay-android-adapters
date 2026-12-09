@@ -1,5 +1,8 @@
 # Changelog
 
+## Version 5.16.0
+* Supporting SDK version 6.3.0
+
 ## Version 5.15.0
 * Supporting SDK version 6.2.0
 * Removed ProGuard rules already included in the Bigo SDK
