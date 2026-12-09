@@ -6,20 +6,60 @@ import com.ironsource.mediationsdk.adunit.adapter.listener.RewardedVideoAdListen
 import com.ironsource.mediationsdk.adunit.adapter.utility.AdapterErrorType
 import com.ironsource.mediationsdk.adunit.adapter.utility.AdapterErrors
 import com.ironsource.mediationsdk.logger.IronLog
-import io.bidmachine.rewarded.RewardedAd
-import io.bidmachine.rewarded.RewardedListener
-import io.bidmachine.utils.BMError
+import io.bidmachine.AdLoadCallback
+import io.bidmachine.BMError
+import io.bidmachine.format.rewardedad.RewardedAd
+import io.bidmachine.format.rewardedad.RewardedListener
 
 class BidMachineRewardedListener(
     private val listener: RewardedVideoAdListener
-) : RewardedListener {
+) : AdLoadCallback<RewardedAd>, RewardedListener {
+
+    private val lock = Any()
+
+    @Volatile
+    var rewardedAd: RewardedAd? = null
+        private set
+
+    @Volatile
+    var isExpired: Boolean = false
+        private set
+
+    @Volatile
+    private var isDestroyed: Boolean = false
+
+    fun destroy() {
+        val ad = synchronized(lock) {
+            isDestroyed = true
+            val current = rewardedAd
+            rewardedAd = null
+            current
+        }
+        ad?.setListener(null)
+        ad?.destroy()
+    }
 
     /**
      * Called when Ad was loaded and ready to be displayed
      * @param ad - RewardedAd instance
      */
     override fun onAdLoaded(ad: RewardedAd) {
-        val creativeId = ad.auctionResult?.creativeId
+        ad.setListener(this)
+        val isCurrentLoad = synchronized(lock) {
+            if (isDestroyed) {
+                false
+            } else {
+                rewardedAd = ad
+                true
+            }
+        }
+        if (!isCurrentLoad) {
+            ad.setListener(null)
+            ad.destroy()
+            return
+        }
+
+        val creativeId = ad.getAuctionInfo().creativeId
         IronLog.ADAPTER_CALLBACK.verbose(BidMachineConstants.Logs.CREATIVE_ID.format(creativeId ?: ""))
 
         if (creativeId.isNullOrEmpty()) {
@@ -32,13 +72,19 @@ class BidMachineRewardedListener(
 
     /**
      * Called when Ad failed to load
-     * @param ad - RewardedAd instance
-     * @param error - BMError with additional info about error
+     * @param bmError - BMError with additional info about error
      */
-    override fun onAdLoadFailed(ad: RewardedAd, error: BMError) {
-        IronLog.ADAPTER_CALLBACK.error(BidMachineConstants.Logs.FAILED_TO_LOAD.format(error.code, error.message))
-        val errorType = BidMachineAdapter.getLoadErrorType(error)
-        listener.onAdLoadFailed(errorType, error.code, error.message)
+    override fun onAdLoadFailed(bmError: BMError) {
+        if (isDestroyed) {
+            return
+        }
+        IronLog.ADAPTER_CALLBACK.error(BidMachineConstants.Logs.FAILED_TO_LOAD.format(bmError.code, bmError.message))
+        val errorType = BidMachineAdapter.getLoadErrorType(bmError)
+        listener.onAdLoadFailed(errorType, bmError.code, bmError.message)
+    }
+
+    override fun onAdPresented(ad: RewardedAd) {
+        IronLog.ADAPTER_CALLBACK.verbose()
     }
 
     /**
@@ -53,11 +99,11 @@ class BidMachineRewardedListener(
     /**
      * Called when Ad show failed
      * @param ad - RewardedAd instance
-     * @param error - BMError with additional info about error
+     * @param bmError - BMError with additional info about error
      */
-    override fun onAdShowFailed(ad: RewardedAd, error: BMError) {
-        IronLog.ADAPTER_CALLBACK.error(BidMachineConstants.Logs.FAILED_TO_SHOW.format(error.code, error.message))
-        listener.onAdShowFailed(error.code, error.message)
+    override fun onAdShowFailed(ad: RewardedAd, bmError: BMError) {
+        IronLog.ADAPTER_CALLBACK.error(BidMachineConstants.Logs.FAILED_TO_SHOW.format(bmError.code, bmError.message))
+        listener.onAdShowFailed(bmError.code, bmError.message)
     }
 
     /**
@@ -82,9 +128,8 @@ class BidMachineRewardedListener(
     /**
      * Called when Ad was closed (e.g - user click close button)
      * @param ad - RewardedAd instance
-     * @param finished - Value for indicated, if ads was finished (e.g - video playing finished)
      */
-    override fun onAdClosed(ad: RewardedAd, finished: Boolean) {
+    override fun onAdClosed(ad: RewardedAd) {
         IronLog.ADAPTER_CALLBACK.verbose()
         listener.onAdClosed()
     }
@@ -95,8 +140,9 @@ class BidMachineRewardedListener(
      */
     override fun onAdExpired(ad: RewardedAd) {
         IronLog.ADAPTER_CALLBACK.verbose()
+        isExpired = true
         listener.onAdLoadFailed(
-            AdapterErrorType.ADAPTER_ERROR_TYPE_INTERNAL,
+            AdapterErrorType.ADAPTER_ERROR_TYPE_AD_EXPIRED,
             AdapterErrors.ADAPTER_ERROR_AD_EXPIRED,
             BidMachineConstants.AD_EXPIRED
         )

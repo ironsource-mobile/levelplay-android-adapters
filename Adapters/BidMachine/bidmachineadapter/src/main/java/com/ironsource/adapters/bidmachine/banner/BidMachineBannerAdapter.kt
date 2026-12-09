@@ -18,16 +18,15 @@ import com.ironsource.mediationsdk.bidding.BiddingDataCallback
 import com.ironsource.mediationsdk.logger.IronLog
 import com.ironsource.mediationsdk.model.NetworkSettings
 import com.unity3d.mediation.adapters.levelplay.LevelPlayBaseBanner
-import io.bidmachine.AdPlacementConfig
-import io.bidmachine.BannerAdSize
-import io.bidmachine.banner.BannerRequest
-import io.bidmachine.banner.BannerView
+import io.bidmachine.model.BannerAdSize
+import io.bidmachine.model.Placement
 
 class BidMachineBannerAdapter(networkSettings: NetworkSettings) :
     LevelPlayBaseBanner<BidMachineAdapter>(networkSettings) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var bannerAdView: BannerView? = null
+    @Volatile
+    private var bannerListener: BidMachineBannerListener? = null
 
     // region LevelPlay Banner API
 
@@ -37,8 +36,21 @@ class BidMachineBannerAdapter(networkSettings: NetworkSettings) :
         bannerSize: ISBannerSize,
         listener: BannerAdListener
     ) {
+        replaceListener(null)
+
         val placementId = adData.getString(BidMachineConstants.PLACEMENT_ID_KEY)
         IronLog.ADAPTER_API.verbose(BidMachineConstants.Logs.PLACEMENT_ID.format(placementId ?: ""))
+
+        val instance = BidMachineAdapter.getBidMachineInstance()
+        if (instance == null) {
+            IronLog.INTERNAL.error(BidMachineConstants.Logs.SDK_NOT_INITIALIZED)
+            listener.onAdLoadFailed(
+                AdapterErrorType.ADAPTER_ERROR_TYPE_INTERNAL,
+                AdapterErrors.ADAPTER_ERROR_INTERNAL,
+                BidMachineConstants.Logs.SDK_NOT_INITIALIZED
+            )
+            return
+        }
 
         val appContext = activity.applicationContext
         val bidMachineBannerSize = getBannerSize(bannerSize, appContext)
@@ -58,27 +70,24 @@ class BidMachineBannerAdapter(networkSettings: NetworkSettings) :
             Gravity.CENTER
         )
 
-        bannerAdView = BannerView(appContext).apply {
-            setListener(BidMachineBannerListener(listener, layoutParams))
-        }
+        val loadCallback = BidMachineBannerListener(listener, layoutParams)
+        replaceListener(loadCallback)
 
-        val adPlacementConfig = createBannerPlacementConfig(placementId, bidMachineBannerSize)
-        val bannerRequest = BannerRequest.Builder(adPlacementConfig)
-            .setBidPayload(adData.serverData)
-            .build()
-
+        val payload = adData.serverData
         mainHandler.post {
-            bannerAdView?.load(bannerRequest)
+            if (loadCallback.isDestroyed) {
+                return@post
+            }
+            when {
+                !payload.isNullOrEmpty() -> instance.loadBanner(payload, bidMachineBannerSize, loadCallback)
+                else -> instance.loadBanner(createPlacement(placementId), bidMachineBannerSize, loadCallback)
+            }
         }
     }
 
     override fun destroyAd(adData: AdData) {
         IronLog.ADAPTER_API.verbose()
-        mainHandler.post {
-            bannerAdView?.setListener(null)
-            bannerAdView?.destroy()
-            bannerAdView = null
-        }
+        replaceListener(null)
     }
 
     override fun collectBiddingData(
@@ -103,20 +112,33 @@ class BidMachineBannerAdapter(networkSettings: NetworkSettings) :
             return
         }
 
-        val bidMachineBannerSize = getBannerSize(bannerSize, context.applicationContext)
-        if (bidMachineBannerSize == null) {
+        if (getBannerSize(bannerSize, context.applicationContext) == null) {
             IronLog.INTERNAL.error(BidMachineConstants.UNSUPPORTED_BANNER_SIZE)
             biddingDataCallback.onFailure(BidMachineConstants.Logs.TOKEN_FAILED.format(BidMachineConstants.UNSUPPORTED_BANNER_SIZE))
             return
         }
 
-        val adPlacementConfig = createBannerPlacementConfig(placementId, bidMachineBannerSize)
-        networkAdapter.collectBiddingData(context, biddingDataCallback, adPlacementConfig)
+        networkAdapter.collectBiddingData(biddingDataCallback, placementId)
     }
 
     // endregion
 
     // region Helper Methods
+
+    private fun createPlacement(placementId: String?): Placement? =
+        if (placementId.isNullOrEmpty()) null else Placement(placementId)
+
+    private fun replaceListener(newListener: BidMachineBannerListener?) {
+        val previous = synchronized(this) {
+            val current = bannerListener
+            bannerListener = newListener
+            current
+        }
+        val view = previous?.detach() ?: return
+        mainHandler.post {
+            view.destroy()
+        }
+    }
 
     private fun getBannerSize(bannerSize: ISBannerSize, context: Context): BannerAdSize? {
         return when (bannerSize.description) {
@@ -126,14 +148,6 @@ class BidMachineBannerAdapter(networkSettings: NetworkSettings) :
             BidMachineConstants.SMART -> if (AdapterUtils.isLargeScreen(context)) BannerAdSize.Leaderboard else BannerAdSize.Banner
             else -> null
         }
-    }
-
-    private fun createBannerPlacementConfig(placementId: String?, bannerSize: BannerAdSize): AdPlacementConfig {
-        val adPlacementConfigBuilder = AdPlacementConfig.bannerBuilder(bannerSize)
-        if (!placementId.isNullOrEmpty()) {
-            adPlacementConfigBuilder.withPlacementId(placementId)
-        }
-        return adPlacementConfigBuilder.build()
     }
 
     // endregion

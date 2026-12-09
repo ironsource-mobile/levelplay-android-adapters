@@ -10,9 +10,14 @@ import com.ironsource.mediationsdk.metadata.MetaData
 import com.ironsource.mediationsdk.metadata.MetaDataUtils
 import com.unity3d.mediation.LevelPlay
 import com.unity3d.mediation.adapters.levelplay.LevelPlayBaseAdapter
-import io.bidmachine.AdPlacementConfig
+import io.bidmachine.BMError
 import io.bidmachine.BidMachine
-import io.bidmachine.utils.BMError
+import io.bidmachine.BidMachineInstance
+import io.bidmachine.BidTokenCallback
+import io.bidmachine.model.BidMachineConfiguration
+import io.bidmachine.model.ConsentData
+import io.bidmachine.model.MediationInfo
+import io.bidmachine.model.Placement
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -32,6 +37,17 @@ class BidMachineAdapter : LevelPlayBaseAdapter() {
         private val wasInitCalled: AtomicBoolean = AtomicBoolean(false)
         private var initState: InitState = InitState.INIT_STATE_NONE
         private val initListeners = CopyOnWriteArrayList<NetworkInitializationListener>()
+
+        @Volatile
+        private var bidMachineInstance: BidMachineInstance? = null
+
+        private val consentLock = Any()
+        private var coppa: Boolean? = null
+        private var gdprApplies: Boolean? = null
+        private var gdprConsent: Boolean? = null
+
+        @JvmStatic
+        fun getBidMachineInstance(): BidMachineInstance? = bidMachineInstance
 
         @JvmStatic
         fun getLoadErrorType(error: BMError): AdapterErrorType {
@@ -88,12 +104,18 @@ class BidMachineAdapter : LevelPlayBaseAdapter() {
             // Set log level
             BidMachine.setLoggingEnabled(isAdaptersDebugEnabled())
 
-            // Initialize BidMachine SDK
-            BidMachine.initialize(context.applicationContext, sourceId) {
-                // BidMachine's initialization callback currently doesn't give any indication to initialization failure.
-                // Once this callback is called we will treat the initialization as successful
-                initializationSuccess()
-            }
+            val mediationInfo = MediationInfo(
+                BidMachineConstants.MEDIATION_NAME,
+                LevelPlay.getSdkVersion(),
+                BidMachineConstants.ADAPTER_VERSION
+            )
+            bidMachineInstance = BidMachine.initialize(
+                context.applicationContext,
+                sourceId,
+                BidMachineConfiguration(mediationInfo)
+            )
+
+            initializationSuccess()
         }
     }
 
@@ -131,7 +153,7 @@ class BidMachineAdapter : LevelPlayBaseAdapter() {
 
         when {
             MetaDataUtils.isValidCCPAMetaData(key, value) -> {
-                setCCPAValue(MetaDataUtils.getMetaDataBooleanValue(value))
+                IronLog.ADAPTER_API.verbose(BidMachineConstants.Logs.CCPA_NOT_SUPPORTED.format(value))
             }
             MetaDataUtils.isValidMetaData(key, BidMachineConstants.META_DATA_COPPA_KEY, formattedValue) -> {
                 setCOPPAValue(MetaDataUtils.getMetaDataBooleanValue(formattedValue))
@@ -141,23 +163,29 @@ class BidMachineAdapter : LevelPlayBaseAdapter() {
 
     override fun setConsent(consent: Boolean) {
         IronLog.ADAPTER_API.verbose(BidMachineConstants.Logs.CONSENT.format(consent))
-        BidMachine.setSubjectToGDPR(true)
-        BidMachine.setConsentConfig(consent, null)
-    }
-
-    private fun setCCPAValue(value: Boolean) {
-        val ccpaConsentString = if (value) {
-            BidMachineConstants.CCPA_NO_CONSENT_VALUE
-        } else {
-            BidMachineConstants.CCPA_CONSENT_VALUE
+        synchronized(consentLock) {
+            gdprApplies = true
+            gdprConsent = consent
+            applyConsentData()
         }
-        IronLog.ADAPTER_API.verbose(BidMachineConstants.Logs.CCPA.format(ccpaConsentString))
-        BidMachine.setUSPrivacyString(ccpaConsentString)
     }
 
     private fun setCOPPAValue(value: Boolean) {
         IronLog.ADAPTER_API.verbose(BidMachineConstants.Logs.COPPA.format(value))
-        BidMachine.setCoppa(value)
+        synchronized(consentLock) {
+            coppa = value
+            applyConsentData()
+        }
+    }
+
+    private fun applyConsentData() {
+        BidMachine.setConsentData(
+            ConsentData(
+                coppa = coppa,
+                gdprApplies = gdprApplies,
+                gdprConsent = gdprConsent
+            )
+        )
     }
 
     // endregion
@@ -165,27 +193,40 @@ class BidMachineAdapter : LevelPlayBaseAdapter() {
     // region Helper Methods
 
     internal fun collectBiddingData(
-        context: Context,
         biddingDataCallback: BiddingDataCallback,
-        adPlacementConfig: AdPlacementConfig
+        placementId: String?
     ) {
-        if (initState != InitState.INIT_STATE_SUCCESS) {
+        val instance = bidMachineInstance
+        if (initState != InitState.INIT_STATE_SUCCESS || instance == null) {
             IronLog.INTERNAL.error(BidMachineConstants.Logs.TOKEN_ERROR)
             biddingDataCallback.onFailure(BidMachineConstants.Logs.TOKEN_FAILED.format(BidMachineConstants.Logs.TOKEN_ERROR))
             return
         }
 
-        BidMachine.getBidToken(context.applicationContext, adPlacementConfig) { token ->
-            if (token.isNullOrEmpty()) {
-                IronLog.INTERNAL.error(BidMachineConstants.TOKEN_EMPTY)
-                biddingDataCallback.onFailure(BidMachineConstants.Logs.TOKEN_FAILED.format(BidMachineConstants.TOKEN_EMPTY))
-                return@getBidToken
+        val tokenCallback = object : BidTokenCallback {
+            override fun onCollected(token: String) {
+                if (token.isEmpty()) {
+                    IronLog.INTERNAL.error(BidMachineConstants.TOKEN_EMPTY)
+                    biddingDataCallback.onFailure(BidMachineConstants.Logs.TOKEN_FAILED.format(BidMachineConstants.TOKEN_EMPTY))
+                    return
+                }
+
+                IronLog.ADAPTER_API.verbose(BidMachineConstants.Logs.TOKEN.format(token))
+                val result: MutableMap<String, Any> = HashMap()
+                result[BidMachineConstants.TOKEN_KEY] = token
+                biddingDataCallback.onSuccess(result)
             }
 
-            IronLog.ADAPTER_API.verbose(BidMachineConstants.Logs.TOKEN.format(token))
-            val result: MutableMap<String, Any> = HashMap()
-            result[BidMachineConstants.TOKEN_KEY] = token
-            biddingDataCallback.onSuccess(result)
+            override fun onCollectionFailed(error: BMError) {
+                IronLog.INTERNAL.error(BidMachineConstants.Logs.TOKEN_COLLECTION_FAILED.format(error.code, error.message))
+                biddingDataCallback.onFailure(BidMachineConstants.Logs.TOKEN_FAILED.format(error.message))
+            }
+        }
+
+        if (placementId.isNullOrEmpty()) {
+            instance.collectToken(bidTokenCallback = tokenCallback)
+        } else {
+            instance.collectToken(listOf(Placement(placementId)), tokenCallback)
         }
     }
 
