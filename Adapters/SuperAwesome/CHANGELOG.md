@@ -1,5 +1,8 @@
 # Changelog
 
+## Version 5.10.0
+* Supporting SDK version 10.4.1
+
 ## Version 5.9.0
 * Minimum LevelPlay SDK version updated to 9.6.1
 * The ad loading improvement from version 5.5.0 is now handled by the LevelPlay SDK
