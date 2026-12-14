@@ -1,5 +1,8 @@
 # Changelog
 
+## Version 5.31.0
+* Supporting SDK version 8.5.0.3
+
 ## Version 5.30.0
 * Supporting SDK version 8.5.0.2
 
