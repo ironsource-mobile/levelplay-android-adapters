@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 5.21.0
+* Fixed adaptive banners on In-App Bidding rendering at the default 320x50 size instead of the requested adaptive size
+* The requested banner size is now sent with In-App Bidding requests for all banner sizes
+* **Important**: adaptive banners loaded through In-App Bidding are now taller (large anchored adaptive size, as non-bidding adaptive banners have been since 5.10.0). Make sure your banner layout supports the new height before updating
+
 ## Version 5.20.0
 * Supporting SDK version 1.7.0
 

@@ -57,6 +57,18 @@ class AdMobAdapter : LevelPlayBaseAdapter() {
 
         private const val GitHash: String = BuildConfig.GitHash
 
+        internal fun createSignalRequest(adFormat: AdFormat, additionalExtras: Bundle?, adSize: AdSize?): SignalRequest? =
+            when (adFormat) {
+                AdFormat.INTERSTITIAL -> InterstitialSignalRequest.Builder(AdMobConstants.REQUESTER_TYPE).build()
+                AdFormat.REWARDED -> RewardedSignalRequest.Builder(AdMobConstants.REQUESTER_TYPE).build()
+                AdFormat.BANNER -> BannerSignalRequest.Builder(AdMobConstants.REQUESTER_TYPE)
+                    .setGoogleExtrasBundle(additionalExtras ?: Bundle())
+                    .apply { adSize?.let { setAdSize(it) } }
+                    .build()
+                AdFormat.NATIVE -> NativeSignalRequest.Builder(AdMobConstants.REQUESTER_TYPE).build()
+                else -> null
+            }
+
         // Handle init callback for all adapter instances
         private val wasInitCalled: AtomicBoolean = AtomicBoolean(false)
         private var initState: InitState = InitState.INIT_STATE_NONE
@@ -435,7 +447,8 @@ class AdMobAdapter : LevelPlayBaseAdapter() {
     internal fun collectBiddingData(
         biddingDataCallback: BiddingDataCallback,
         adFormat: AdFormat,
-        additionalExtras: Bundle?
+        additionalExtras: Bundle?,
+        adSize: AdSize? = null
     ) {
         if (initState == InitState.INIT_STATE_NONE) {
             IronLog.INTERNAL.verbose(AdMobConstants.Logs.TOKEN_INIT_NOT_STARTED)
@@ -445,7 +458,7 @@ class AdMobAdapter : LevelPlayBaseAdapter() {
 
         IronLog.ADAPTER_API.verbose(adFormat.toString())
 
-        val signalRequest = createSignalRequest(adFormat, additionalExtras)
+        val signalRequest = createSignalRequest(adFormat, additionalExtras, adSize)
         if (signalRequest == null) {
             val error = AdMobConstants.Logs.UNSUPPORTED_AD_FORMAT.format(adFormat)
             IronLog.INTERNAL.error(error)
@@ -469,17 +482,6 @@ class AdMobAdapter : LevelPlayBaseAdapter() {
             }
         })
     }
-
-    private fun createSignalRequest(adFormat: AdFormat, additionalExtras: Bundle?): SignalRequest? =
-        when (adFormat) {
-            AdFormat.INTERSTITIAL -> InterstitialSignalRequest.Builder(AdMobConstants.REQUESTER_TYPE).build()
-            AdFormat.REWARDED -> RewardedSignalRequest.Builder(AdMobConstants.REQUESTER_TYPE).build()
-            AdFormat.BANNER -> BannerSignalRequest.Builder(AdMobConstants.REQUESTER_TYPE)
-                .setGoogleExtrasBundle(additionalExtras ?: Bundle())
-                .build()
-            AdFormat.NATIVE -> NativeSignalRequest.Builder(AdMobConstants.REQUESTER_TYPE).build()
-            else -> null
-        }
 
     // endregion
 }

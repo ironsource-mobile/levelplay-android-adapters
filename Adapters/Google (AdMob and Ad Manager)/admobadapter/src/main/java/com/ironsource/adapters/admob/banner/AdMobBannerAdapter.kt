@@ -96,15 +96,14 @@ class AdMobBannerAdapter(networkSettings: NetworkSettings) :
 
         val extras = Bundle()
         val bannerSize = adData?.adUnitData?.get(IronSourceConstants.BANNER_SIZE) as? ISBannerSize
-        if (bannerSize != null && bannerSize.isAdaptive) {
-            getAdSize(context, bannerSize)?.let { adMobBannerSize ->
-                extras.putInt(AdMobConstants.EXTRA_ADAPTIVE_BANNER_WIDTH, adMobBannerSize.width)
-                extras.putInt(AdMobConstants.EXTRA_ADAPTIVE_BANNER_HEIGHT, adMobBannerSize.height)
-                IronLog.ADAPTER_API.verbose(AdMobConstants.Logs.ADAPTIVE_BANNER_SIZE.format(adMobBannerSize.width, adMobBannerSize.height))
-            }
+        val adSize = bannerSize?.let { getAdSize(context, it) }
+        if (bannerSize != null && bannerSize.isAdaptive && adSize != null) {
+            extras.putInt(AdMobConstants.EXTRA_ADAPTIVE_BANNER_WIDTH, adSize.width)
+            extras.putInt(AdMobConstants.EXTRA_ADAPTIVE_BANNER_HEIGHT, adSize.height)
+            IronLog.ADAPTER_API.verbose(AdMobConstants.Logs.ADAPTIVE_BANNER_SIZE.format(adSize.width, adSize.height))
         }
 
-        networkAdapter.collectBiddingData(biddingDataCallback, AdFormat.BANNER, extras)
+        networkAdapter.collectBiddingData(biddingDataCallback, AdFormat.BANNER, extras, adSize)
     }
 
     // endregion
